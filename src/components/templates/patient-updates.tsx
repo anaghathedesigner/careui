@@ -22,7 +22,7 @@ import {
   Users,
   Wallet,
 } from "lucide-react";
-import React, { useState } from "react";
+import React, { useId, useState } from "react";
 
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -42,6 +42,14 @@ import {
   CommandItem,
   CommandList,
 } from "@/components/ui/command";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -72,13 +80,6 @@ import {
 } from "@/components/ui/popover";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { ScrollArea, ScrollBar } from "@/components/ui/scroll-area";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { Separator } from "@/components/ui/separator";
 import { Table, TableBody, TableCell, TableRow } from "@/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
@@ -414,11 +415,6 @@ const QUESTIONNAIRES: QuestionnaireDef[] = [
     ],
   },
 ];
-
-/** Value → label map so the Select trigger shows the title, not the id. */
-const QUESTIONNAIRE_LABELS = Object.fromEntries(
-  QUESTIONNAIRES.map((questionnaire) => [questionnaire.id, questionnaire.title])
-);
 
 const QUESTIONNAIRE_RESPONSES: QuestionnaireResponse[] = [
   {
@@ -1128,12 +1124,20 @@ const SHOW_SAMPLE_RESPONSES = false;
 
 /** Designed empty state shown when the patient has no questionnaire responses. */
 function NoPatientUpdates({
-  value,
   onValueChange,
 }: {
-  value: string | null;
   onValueChange: (value: string | null) => void;
 }) {
+  const [open, setOpen] = useState(false);
+  const [search, setSearch] = useState("");
+  const searchId = useId();
+  const searchTerm = search.trim().toLowerCase();
+  const questionnaires = QUESTIONNAIRES.filter((questionnaire) =>
+    `${questionnaire.title} ${questionnaire.description}`
+      .toLowerCase()
+      .includes(searchTerm)
+  );
+
   return (
     <Empty className="rounded-xl border border-dashed border-gray-200 bg-linear-to-b from-white to-gray-50 px-6 py-16 shadow-none">
       <EmptyHeader className="max-w-md gap-3">
@@ -1151,31 +1155,69 @@ function NoPatientUpdates({
         <Muted className="text-xs text-gray-500">
           Choose a questionnaire to record new or updated patient information.
         </Muted>
-        <Select
-          items={QUESTIONNAIRE_LABELS}
-          value={value}
-          onValueChange={onValueChange}
+        <Dialog
+          open={open}
+          onOpenChange={(nextOpen) => {
+            setOpen(nextOpen);
+            if (!nextOpen) setSearch("");
+          }}
         >
-          <SelectTrigger
-            size="sm"
-            aria-label="Select questionnaire"
-            className="w-full max-w-xs bg-white text-gray-900"
+          <DialogTrigger asChild>
+            <Button size="sm">
+              <Plus data-icon="inline-start" />
+              Record an Update
+            </Button>
+          </DialogTrigger>
+          <DialogContent
+            className="max-h-[calc(100dvh-2rem)] overflow-y-auto sm:max-w-xl"
+            innerClassName="gap-5"
           >
-            <SelectValue placeholder="Select Questionnaire" />
-          </SelectTrigger>
-          <SelectContent
-            side="bottom"
-            sideOffset={2}
-            alignItemWithTrigger={false}
-            collisionAvoidance={{ side: "none" }}
-          >
-            {QUESTIONNAIRES.map((questionnaire) => (
-              <SelectItem key={questionnaire.id} value={questionnaire.id}>
-                {questionnaire.title}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+            <DialogHeader className="border-0 pb-0">
+              <DialogTitle>Choose a questionnaire</DialogTitle>
+              <DialogDescription>
+                Find the right form for this update.
+              </DialogDescription>
+            </DialogHeader>
+            <Field>
+              <FieldLabel htmlFor={searchId}>Search questionnaires</FieldLabel>
+              <Input
+                id={searchId}
+                type="search"
+                placeholder="Search by name or keyword"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+              />
+            </Field>
+            {questionnaires.length > 0 ? (
+              <ul
+                aria-label="Questionnaires"
+                className="max-h-80 overflow-y-auto rounded-md border p-1"
+              >
+                {questionnaires.map((questionnaire) => (
+                  <li key={questionnaire.id}>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="h-auto min-h-10 w-full justify-start px-3 py-2 text-left font-normal tracking-normal whitespace-normal no-underline"
+                      onClick={() => {
+                        setOpen(false);
+                        setSearch("");
+                        onValueChange(questionnaire.id);
+                      }}
+                    >
+                      {questionnaire.title}
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p role="status" className="text-muted-foreground text-sm">
+                No questionnaires found.
+              </p>
+            )}
+          </DialogContent>
+        </Dialog>
       </EmptyContent>
     </Empty>
   );
@@ -1759,10 +1801,8 @@ function QuestionnaireFillPage({
 }
 
 function QuestionnaireResponsesList({
-  selectedId,
   onSelect,
 }: {
-  selectedId: string | null;
   onSelect: (id: string | null) => void;
 }) {
   const responses = SHOW_SAMPLE_RESPONSES ? QUESTIONNAIRE_RESPONSES : [];
@@ -1771,7 +1811,7 @@ function QuestionnaireResponsesList({
     <section aria-label="Questionnaire Responses" className="min-w-0 space-y-3">
       <div className="max-w-full">
         {responses.length === 0 ? (
-          <NoPatientUpdates value={selectedId} onValueChange={onSelect} />
+          <NoPatientUpdates onValueChange={onSelect} />
         ) : (
           <ul className="grid gap-3">
             {responses.map((item) => (
@@ -1794,19 +1834,13 @@ function QuestionnaireResponsesList({
  * Upstream `PatientDetailsTab/patientUpdates.tsx`. The header "Add Patient
  * Updates" button is intentionally omitted; the empty state carries the CTA.
  */
-function UpdatesTab({
-  selectedId,
-  onSelect,
-}: {
-  selectedId: string | null;
-  onSelect: (id: string | null) => void;
-}) {
+function UpdatesTab({ onSelect }: { onSelect: (id: string | null) => void }) {
   return (
     <div className="mt-4 px-3 md:px-0">
       <div className="mb-4 flex items-center justify-between">
         <SubsectionTitle>Updates</SubsectionTitle>
       </div>
-      <QuestionnaireResponsesList selectedId={selectedId} onSelect={onSelect} />
+      <QuestionnaireResponsesList onSelect={onSelect} />
     </div>
   );
 }
@@ -1946,10 +1980,7 @@ export function PatientUpdatesTemplate() {
               className="h-full min-w-0 text-base lg:mr-7 lg:basis-5/6"
             >
               {tab === "updates" ? (
-                <UpdatesTab
-                  selectedId={questionnaireId}
-                  onSelect={setQuestionnaireId}
-                />
+                <UpdatesTab onSelect={setQuestionnaireId} />
               ) : (
                 <PlaceholderTab tab={tabDef} />
               )}
